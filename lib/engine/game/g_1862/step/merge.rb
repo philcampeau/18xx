@@ -72,15 +72,13 @@ module Engine
 
           def mergeable_candidates(corporation)
             @mergeable_[corporation] ||=
-              begin
-                corporations =
-                  if @round.upgrade_before_token.include?(corporation)
-                    marker_connected_corporations(corporation)
-                  else
-                    token_connected_corporations(corporation)
-                  end
-                corporations.uniq.reject { |c| c == corporation || c.receivership? }
-              end
+              connected_corporations(corporation).uniq.reject { |c| c == corporation || c.receivership? }
+          end
+
+          def connected_corporations(corporation)
+            return marker_connected_corporations(corporation) if @round.upgrade_before_token.include?(corporation)
+
+            token_connected_corporations(corporation)
           end
 
           def token_connected_corporations(corporation)
