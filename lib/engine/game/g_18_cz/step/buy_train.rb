@@ -59,6 +59,10 @@ module Engine
             false
           end
 
+          def pass_if_cannot_buy_train?(entity)
+            !must_buy_train?(entity)
+          end
+
           def train_available?(entity, train)
             return true if @game.train_of_size?(train, entity.type) || @game.train_of_size?(train, :small)
             return false if entity.type == :small
