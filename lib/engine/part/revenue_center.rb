@@ -11,6 +11,7 @@ module Engine
       PHASES = %i[yellow green brown gray diesel].freeze
 
       def initialize(revenue, **opts)
+        @multi_phase_revenue = [true, '1', 'true'].include?(opts[:multi_phase])
         @revenue = parse_revenue(revenue, opts[:format])
         @groups = (opts[:groups] || '').split('|')
         @hide = opts[:hide]
@@ -30,10 +31,17 @@ module Engine
         @revisitable
       end
 
-      # number, or something like "yellow_30|green_40|brown_50|gray_70|diesel_90"
+      def multi_phase_revenue?
+        @multi_phase_revenue
+      end
+
+      # number, or something like "yellow_30|green_40|brown_50|gray_70|diesel_90",
+      # or with multi_phase, revenue by phase name like "I/II_30|III_40|IV/V_50"
       def parse_revenue(revenue, format = nil)
         @revenue =
-          if revenue.include?('|')
+          if multi_phase_revenue?
+            parse_multi_phase_revenue(revenue)
+          elsif revenue.include?('|')
             # rubocop:disable Style/MapToHash
             rev = revenue
               .split('|')
@@ -61,6 +69,15 @@ module Engine
         @revenue
       end
 
+      def parse_multi_phase_revenue(revenue)
+        @revenue_to_render = revenue.split('|').to_h do |entry|
+          phase_names, value = entry.split('_')
+          [phase_names.split('/'), value.to_i]
+        end
+
+        @revenue_to_render.flat_map { |phase_names, value| phase_names.map { |phase_name| [phase_name, value] } }.to_h
+      end
+
       def max_revenue
         @revenue.values.max
       end
@@ -70,6 +87,7 @@ module Engine
       end
 
       def route_base_revenue(phase, train)
+        return @revenue.fetch(phase.name) if multi_phase_revenue?
         return (@revenue[:diesel]) if train.name.upcase == 'D' && @revenue[:diesel]
 
         # use the latest phase with revenue

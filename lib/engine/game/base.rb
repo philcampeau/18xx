@@ -3059,6 +3059,10 @@ module Engine
         to_h.to_json(*args)
       end
 
+      def phase_color(phase_name)
+        @phase.phases.find { |phase| phase[:name] == phase_name }[:tiles].last
+      end
+
       private
 
       def to_h
@@ -4058,7 +4062,7 @@ module Engine
       end
 
       def nav_bar_color
-        @phase.current[:tiles].last
+        phase_color(@phase.name)
       end
 
       def round_phase_string

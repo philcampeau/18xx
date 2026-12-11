@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'view/game/part/base'
+require 'view/game/part/multi_phase_revenue'
 require 'view/game/part/multi_revenue'
 require 'view/game/part/small_item'
 
@@ -79,6 +80,7 @@ module View
           @hide = stops.any?(&:hide)
           @rows = (@tile.offboards&.first&.rows || 1)
           @revenue = @tile.revenue_to_render.first
+          @multi_phase_revenue = @tile.offboards.first&.multi_phase_revenue?
         end
 
         def should_render?
@@ -92,7 +94,9 @@ module View
         def render_part
           transform = "#{rotation_for_layout} #{translate}"
 
-          if multi_revenue?
+          if @multi_phase_revenue
+            h(MultiPhaseRevenue, revenues: @revenue, transform: transform)
+          elsif multi_revenue?
             h(MultiRevenue, revenues: @revenue, transform: transform, rows: @rows)
           else
             h(SingleRevenue, revenue: @revenue, transform: transform)

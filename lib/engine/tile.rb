@@ -190,6 +190,7 @@ module Engine
                                       route: params['route'],
                                       format: params['format'],
                                       rows: params['rows'],
+                                      multi_phase: params['multi_phase'],
                                       revisitable: revisitable)
         cache << offboard
         offboard

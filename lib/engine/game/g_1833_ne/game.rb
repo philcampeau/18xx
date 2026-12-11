@@ -109,6 +109,8 @@ module Engine
           },
         ].freeze
 
+        PHASE_COLORS = { 'III' => '#98ff98', 'V' => '#d2b48c' }.freeze
+
         TRAINS = [
           {
             name: '2',
@@ -184,6 +186,10 @@ module Engine
             num: 15,
           },
         ].freeze
+
+        def phase_color(phase_name)
+          self.class::PHASE_COLORS[phase_name] || super
+        end
 
         def num_trains(train)
           return takeover_game? ? 5 : 3 if train[:name] == '6/9'
