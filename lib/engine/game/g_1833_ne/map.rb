@@ -214,6 +214,14 @@ module Engine
           },
         }.freeze
 
+        FERRIES = {
+          'C26' => { name: 'New Haven', icon: 'new_haven_ferry', revenue: 20 },
+          'E26' => { name: "Allyn's Point", icon: 'allyns_point_ferry', revenue: 20 },
+          'F25' => { name: 'Providence', icon: 'providence_ferry', revenue: 10 },
+          'F27' => { name: 'Stonington', icon: 'stonington_ferry', revenue: 20 },
+          'G26' => { name: 'Fall River', icon: 'fall_river_ferry', revenue: 20 },
+        }.freeze
+
         LOCATION_NAMES = {
           'A6' => 'Ogdensburg RR',
           'A12' => 'D&H RR',

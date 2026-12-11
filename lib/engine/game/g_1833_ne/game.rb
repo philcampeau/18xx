@@ -65,6 +65,18 @@ module Engine
 
         TILE_LAYS = [{ lay: true, upgrade: true }, { lay: true, upgrade: :not_if_upgraded }].freeze
 
+        FERRY_COST = 40
+        NEW_FERRY_BONUS = 20
+        LAST_FERRY_BONUS = 10
+        NEW_FERRY_MARKER = 'new_ferry'
+        LAST_FERRY_MARKER = 'last_ferry'
+        FERRIES_REMOVED_PHASE = 'IV'
+
+        ASSIGNMENT_TOKENS = FERRIES.transform_values { |ferry| "/icons/1833_ne/#{ferry[:icon]}_token.svg" }.merge(
+          NEW_FERRY_MARKER => '/icons/1833_ne/new_ferry.svg',
+          LAST_FERRY_MARKER => '/icons/1833_ne/last_ferry.svg',
+        ).freeze
+
         MARKET = [
           %w[0c 10 20 30 40p 50p 60p 70p 80p 90p 100p 112p 124p 137p 150p
              165 180 195 212 230 250 270 295 320 345 375 405 440 475 510 550 590 630 680 730],
@@ -173,6 +185,7 @@ module Engine
             ],
             events: [
               { 'type' => 'remove_bonuses' },
+              { 'type' => 'remove_ferries' },
               { 'type' => 'remove_reservations' },
             ],
           },
@@ -196,6 +209,12 @@ module Engine
 
           @last_action = nil
           @lowell_merchants_company_activated = false
+          setup_ferries
+        end
+
+        def setup_ferries
+          @last_ferry_buyer = nil
+          ferry_hexes.each { |hex| hex.tile.icons << Part::Icon.new("1833_ne/#{ferry(hex)[:icon]}") }
         end
 
         def ipo_name(_entity = nil)
@@ -226,7 +245,7 @@ module Engine
             G1833NE::Step::BuyCompany,
             G1846::Step::IssueShares,
             G1833NE::Step::TrackAndToken,
-            Engine::Step::Route,
+            G1833NE::Step::Route,
             G1846::Step::Dividend,
             Engine::Step::DiscardTrain,
             G1833NE::Step::BuyTrain,
@@ -286,6 +305,14 @@ module Engine
           else
             corporations.sort!
           end
+        end
+
+        def revenue_str(route)
+          ferries = counted_ferries(route.corporation, route.stops)
+          return super if ferries.empty?
+
+          ferry_revenues = ferries.map { |hex| "#{ferry_name(hex)} +#{format_currency(ferry_revenue(hex))}" }
+          "#{super} (#{ferry_revenues.join(', ')})"
         end
 
         def upgrade_cost(tile, hex, entity, spender)
@@ -577,6 +604,12 @@ module Engine
         def clear_graph
           super
           @token_graph&.clear
+          @interconnection_graph&.clear
+        end
+
+        def clear_graph_for_entity(entity)
+          super
+          @interconnection_graph&.clear
         end
 
         def offboard_token_nodes(corporation)
@@ -614,10 +647,113 @@ module Engine
 
         # A12 is worth $0 unless the route goes to or through Montreal
         def revenue_for(route, stops)
-          revenue = super
+          revenue = super + counted_ferries(route.corporation, stops).sum { |hex| ferry_revenue(hex) }
           return revenue if route.all_hexes.any? { |hex| hex.id == MONTREAL_HEX }
 
           revenue - stops.sum { |stop| stop.hex.id == DH_HEX ? stop.route_revenue(route.phase, route.train) : 0 }
+        end
+
+        def ferry_cost
+          self.class::FERRY_COST
+        end
+
+        def ferry_hexes
+          @ferry_hexes ||= self.class::FERRIES.keys.map { |hex_id| hex_by_id(hex_id) }
+        end
+
+        def ferry(hex)
+          self.class::FERRIES[hex.id]
+        end
+
+        def ferry_name(hex)
+          "#{ferry(hex)[:name]} ferry"
+        end
+
+        def ferry_owner(hex)
+          @corporations.find { |corporation| corporation.assigned?(hex.id) }
+        end
+
+        def owned_ferries(corporation)
+          ferry_hexes.select { |hex| corporation.assigned?(hex.id) }
+        end
+
+        def all_ferries_sold?
+          ferry_hexes.all? { |hex| ferry_owner(hex) }
+        end
+
+        def ferries_removed?
+          @phase.available?(self.class::FERRIES_REMOVED_PHASE)
+        end
+
+        def ferry_revenue(hex)
+          ferry(hex)[:revenue] + ferry_bonus(hex)
+        end
+
+        def ferry_bonus(hex)
+          return self.class::NEW_FERRY_BONUS if hex.assigned?(self.class::NEW_FERRY_MARKER)
+          return self.class::LAST_FERRY_BONUS if hex.assigned?(self.class::LAST_FERRY_MARKER)
+
+          0
+        end
+
+        def counted_ferries(corporation, stops)
+          owned_ferries(corporation) & stops.map(&:hex)
+        end
+
+        def buyable_ferries(corporation)
+          return [] if ferries_removed? || corporation.cash < ferry_cost
+
+          connected_nodes = token_graph_for_entity(corporation).connected_nodes(corporation)
+          ferries = ferry_hexes.select do |hex|
+            !ferry_owner(hex) && hex.tile.city_towns.any? { |city_town| connected_nodes[city_town] }
+          end
+          return [] if ferries.empty? || !interconnects_to_boston?(corporation)
+
+          ferries
+        end
+
+        def interconnects_to_boston?(corporation)
+          interconnection_graph.connected_nodes(corporation).any? { |node, _| node.hex.id == self.class::BOSTON_HEX }
+        end
+
+        def interconnection_graph
+          @interconnection_graph ||= Engine::Graph.new(self, no_blocking: true)
+        end
+
+        def buy_ferry!(corporation, hex)
+          corporation.spend(ferry_cost, @bank)
+          corporation.assign!(hex.id)
+          ferry_icon(hex).image = "/icons/1833_ne/#{ferry(hex)[:icon]}_token.svg"
+          Assignable.remove_from_all!(ferry_hexes, self.class::NEW_FERRY_MARKER)
+          hex.assign!(self.class::NEW_FERRY_MARKER)
+          @log << "#{corporation.name} buys the #{ferry_name(hex)} for #{format_currency(ferry_cost)}"
+          return unless all_ferries_sold?
+
+          @last_ferry_buyer = corporation
+          @log << "The New ferry bonus flips to Last after #{corporation.name} runs its routes"
+        end
+
+        def flip_ferry_bonus_to_last!(corporation)
+          return if !@last_ferry_buyer || corporation != @last_ferry_buyer
+
+          hex = ferry_hexes.find { |ferry_hex| ferry_hex.assigned?(self.class::NEW_FERRY_MARKER) }
+          hex.remove_assignment!(self.class::NEW_FERRY_MARKER)
+          hex.assign!(self.class::LAST_FERRY_MARKER)
+          @last_ferry_buyer = nil
+          @log << "The ferry bonus on the #{ferry_name(hex)} flips to Last"
+        end
+
+        def event_remove_ferries!
+          @log << '-- Event: Ferries are removed --'
+          ferry_hexes.each do |hex|
+            hex.tile.icons.delete(ferry_icon(hex))
+            hex.assignments.clear
+            Assignable.remove_from_all!(@corporations, hex.id)
+          end
+        end
+
+        def ferry_icon(hex)
+          hex.tile.icons.find { |icon| icon.name == ferry(hex)[:icon] }
         end
 
         def lowell_merchants_company
